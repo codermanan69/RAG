@@ -1,44 +1,65 @@
 import { PDFParse } from 'pdf-parse';
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
-import fs from 'fs';
+import { MistralAIEmbeddings } from "@langchain/mistralai"
 import dotenv from 'dotenv';
+import { Pinecone } from '@pinecone-database/pinecone'
+import fs from 'fs';
 dotenv.config();
-import { MistralAIEmbeddings } from '@langchain/mistralai'; 
 
-if (!process.env.MISTRAL_API_KEY) {
-    console.error("Error: MISTRAL_API_KEY is missing in .env file.");
-    process.exit(1);
-}
+const pc = new Pinecone({ apiKey: process.env.PINECONE_API_KEY });
+const index = pc.index("rag")
 
-let dataBuffer = fs.readFileSync('./story.pdf');
-const parser = new PDFParse({
-    data: dataBuffer
-});
-const data = await parser.getText();
-const pdfText = typeof data?.text === 'string' ? data.text : (typeof data === 'string' ? data : '');
+// let dataBuffer = fs.readFileSync('./story.pdf');
+
+// const parser = new PDFParse({
+//     data: dataBuffer
+// })
+
+// const data = await parser.getText()
 
 const embeddings = new MistralAIEmbeddings({
     apiKey: process.env.MISTRAL_API_KEY,
     model: "mistral-embed"
-});
+})
 
-const splitter = new RecursiveCharacterTextSplitter({
-    chunkSize: 200,
-    chunkOverlap: 0,
-});
 
-const chunks = await splitter.splitText(pdfText);
+// const splitter = new RecursiveCharacterTextSplitter({
+//     chunkSize: 500,
+//     chunkOverlap: 0,
+// })
 
-console.log(`Extracted ${chunks.length} chunks from story.pdf. Fetching embeddings...`);
+// const chunks = await splitter.splitText(data.text)
 
-try {
-    const docs = await embeddings.embedDocuments(chunks);
-    console.log("Embeddings generated successfully:", docs);
-} catch (error) {
-    if (error?.statusCode === 401 || error?.message?.includes("401") || error?.body?.includes("Unauthorized")) {
-        console.error("\n[Error 401 Unauthorized]: The provided MISTRAL_API_KEY is invalid, expired, or unauthorized.");
-        console.error("Please update your MISTRAL_API_KEY in .env with a valid API key from https://console.mistral.ai/\n");
-    } else {
-        throw error;
-    }
-}
+// const docs = await Promise.all(chunks.map(async (chunk) => {
+//     const embedding = await embeddings.embedQuery(chunk)
+//     return {
+//         text: chunk,
+//         embedding
+//     }
+// }))
+
+// const result = await index.upsert({
+//     records: docs.map((doc, i) => ({
+//         id: `doc-${i}`,
+//         values: doc.embedding,
+//         metadata: {
+//             text: doc.text
+//         }
+//     }))
+// })
+
+const queryEmbedding = await embeddings.embedQuery("how was the internship experience?");
+
+
+
+
+console.log(queryEmbedding)
+
+const result = await index.query({
+    vector: queryEmbedding,
+    topK: 2,
+    includeMetadata: true
+})
+
+
+console.log(JSON.stringify(result))
